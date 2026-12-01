@@ -1,6 +1,6 @@
 # Luminal Open API PHP SDK
 
-Standalone PHP 8.1+ SDK for every enabled Luminal Open API controller endpoint and supported webhook event.
+Standalone PHP 8.6+ SDK for every enabled Luminal Open API controller endpoint and supported webhook event.
 
 ## Guarantees
 
@@ -100,6 +100,7 @@ API groups and `Client` accept `TransportInterface`. Use a custom implementation
 | `cards()->cvv()` | `/open-api/v1/cards/cvv` | Retrieve card number, CVV, and expiry data. |
 | `cards()->transactions()` | `/open-api/v1/cards/transactions` | List card transactions. |
 | `cards()->limit()` | `/open-api/v1/cards/limit` | Retrieve a card limit. |
+| `cards()->refreshLimit()` | `/open-api/v1/cards/limit/refresh` | Request an asynchronous refresh and return the currently stored limit. |
 | `cards()->modifyLimit()` | `/open-api/v1/cards/limit/modify` | Update a card limit. |
 | `cards()->modifyLimitAsync()` | `/open-api/v1/cards/limit/modify/operation-record` | Update a card limit and return an operation-record ID. |
 | `cards()->freeze()` | `/open-api/v1/cards/freeze` | Freeze a card. |

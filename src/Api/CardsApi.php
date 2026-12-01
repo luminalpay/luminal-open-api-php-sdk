@@ -86,6 +86,12 @@ final class CardsApi
         return self::objectResult($this->post('/limit', $request), CardLimitResponse::class);
     }
 
+    /** Requests an asynchronous limit refresh and returns the current stored values. */
+    public function refreshLimit(CardIdRequest $request): ?CardLimitResponse
+    {
+        return self::objectResult($this->post('/limit/refresh', $request), CardLimitResponse::class);
+    }
+
     /** Updates a card limit. */
     public function modifyLimit(CardLimitUpdateRequest $request): bool
     {

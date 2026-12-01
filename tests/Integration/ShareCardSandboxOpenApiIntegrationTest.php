@@ -46,14 +46,13 @@ use PHPUnit\Framework\TestCase;
 class ShareCardSandboxOpenApiIntegrationTest extends TestCase
 {
     private const DEFAULT_BASE_URL = 'https://sandbox-openapi.luminalads.com';
-    private const TEST_CARD_BIN = '22346703';
+    private const TEST_CARD_BIN = '539578';
     private const SHARED_CARD_TYPE = 'SHARED';
     private const DEFAULT_WEBHOOK_HOST = '0.0.0.0';
     private const DEFAULT_WEBHOOK_PORT = 18081;
     private const DEFAULT_WEBHOOK_PATH = '/luminal-open-api-webhook';
     private const WEBHOOK_TIMEOUT_SECONDS = 30;
     private const WEBHOOK_LOG_INTERVAL_SECONDS = 10;
-    private static ?Client $managedClient = null;
     private static ?OAuth2Token $cachedToken = null;
     private static bool $tokenFlowReady = false;
     private static int|string|null $cachedSharedAccountId = null;
@@ -65,8 +64,8 @@ class ShareCardSandboxOpenApiIntegrationTest extends TestCase
     private static bool $cardPoolFlow = false;
     private static mixed $webhookProcess = null;
     private static ?string $webhookEventDirectory = null;
-    private const APP_ID = 'lpsha6pj5mwsb7tz';
-    private const APP_SECRET = 'P11g59PXY33JjqL4CRJ2Oz3nfsjsWRKe';
+    private const APP_ID = 'lp9uv9shybaqljqq';
+    private const APP_SECRET = 'NjCWeDECUdAMCeyZ5isQDAL4lfclKqB7';
     private const RSA_PRIVATE_KEY = <<<'KEY'
 -----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCLrBT15MJCcaAh
@@ -133,8 +132,6 @@ KEY;
 
     private static function resetFlowState(): void
     {
-        self::$managedClient = null;
-        self::$cachedToken = null;
         self::$tokenFlowReady = false;
         self::$cachedSharedAccountId = null;
         self::$cachedCardGroupId = null;
@@ -147,7 +144,7 @@ KEY;
 
     public function testGetsTokenFromSandbox(): void
     {
-        $token = self::fetchToken();
+        $token = self::issueToken();
         self::assertNotNull($token->accessToken);
         self::assertNotSame('', $token->accessToken);
         self::$tokenFlowReady = true;
@@ -159,6 +156,7 @@ KEY;
         $issued = self::issueToken();
         self::assertNotNull($issued->refreshToken);
 
+        sleep(5);
         try {
             $refreshed = self::publicClient()->withBearerToken($issued->accessToken ?? '')
                 ->auth()->refreshToken(new RefreshTokenRequest($issued->refreshToken));
@@ -168,6 +166,7 @@ KEY;
                 && !str_contains($exception->getMessage(), 'Account is not logged in')) {
                 throw $exception;
             }
+            sleep(5);
             $refreshed = self::fetchToken();
         }
         self::assertNotNull($refreshed);
@@ -179,6 +178,7 @@ KEY;
     {
         self::ensureTokenFlowReady();
 
+        sleep(5);
         $loggedOut = self::logoutSafely(self::authorizedClient(), 'auth.logout');
         self::assertTrue($loggedOut);
 
@@ -188,6 +188,7 @@ KEY;
 
     public function testGetsTokenAfterLogoutFromSandbox(): void
     {
+        sleep(5);
         $token = self::fetchToken();
         self::assertNotNull($token->accessToken);
         self::assertNotSame('', $token->accessToken);
@@ -375,6 +376,10 @@ KEY;
         self::assertInstanceOf(CardLimitResponse::class, $limit);
         self::assertNotNull($limit);
         self::assertSame((string)$cardId, (string)$limit->memberCardId);
+
+        $refreshedLimit = $client->cards()->refreshLimit(new CardIdRequest($cardId));
+        self::assertNotNull($refreshedLimit);
+        self::assertSame((string)$cardId, (string)$refreshedLimit->memberCardId);
     }
 
     public function testGetsCardIssueDetailsFromSandbox(): void
@@ -479,16 +484,12 @@ KEY;
             ]));
     }
 
-    private static function authorizedClient(): Client
+    public static function authorizedClient(): Client
     {
-        return self::$managedClient ??= self::publicClient()->withTokenProvider(
-            static fn(): OAuth2Token => self::fetchToken(),
-            2,
-            'en',
-        );
+        return self::publicClient()->withBearerToken(self::issueToken()->accessToken);
     }
 
-    private static function issueToken(): OAuth2Token
+    public static function issueToken(): OAuth2Token
     {
         $token = self::$cachedToken;
         if (!$token instanceof OAuth2Token || $token->accessToken === null || trim($token->accessToken) === '') {
@@ -522,7 +523,7 @@ KEY;
     private static function ensureTokenFlowReady(): void
     {
         if (!self::$tokenFlowReady) {
-            self::fetchToken();
+            self::issueToken();
             self::$tokenFlowReady = true;
         }
     }
@@ -531,7 +532,7 @@ KEY;
     /** @return array{0:string,1:string} */
     private static function credentials(): array
     {
-        return [self::APP_ID, self::APP_SECRET];
+        return [self::configured('LUMINAL_OPEN_API_APP_ID', self::APP_ID), self::configured('LUMINAL_OPEN_API_APP_SECRET', self::APP_SECRET)];
     }
 
     private static function requireMutations(): void

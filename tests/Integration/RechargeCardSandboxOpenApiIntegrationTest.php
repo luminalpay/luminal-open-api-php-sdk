@@ -7,7 +7,6 @@ namespace Luminal\OpenApiSdk\Tests\Integration;
 use DateTimeImmutable;
 use Luminal\OpenApiSdk\ApiException;
 use Luminal\OpenApiSdk\Client;
-use Luminal\OpenApiSdk\Model\AuthTokenRequest;
 use Luminal\OpenApiSdk\Model\CardBinsRequest;
 use Luminal\OpenApiSdk\Model\CardGroupCreateRequest;
 use Luminal\OpenApiSdk\Model\CardGroupRequest;
@@ -23,13 +22,10 @@ use Luminal\OpenApiSdk\Model\IssueCardRequest;
 use Luminal\OpenApiSdk\Model\MemberCardPageRequest;
 use Luminal\OpenApiSdk\Model\MemberCardRechargeRequest;
 use Luminal\OpenApiSdk\Model\MemberCardWithdrawRequest;
-use Luminal\OpenApiSdk\Model\OAuth2Token;
 use Luminal\OpenApiSdk\Model\PageResult;
 use Luminal\OpenApiSdk\Model\RechargeCardOperationRecordRequest;
 use Luminal\OpenApiSdk\Model\RechargeCardOperationRecordResponse;
 use Luminal\OpenApiSdk\Webhook\WebhookEventType;
-use Monolog\Handler\StreamHandler;
-use Monolog\Logger;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
@@ -47,9 +43,6 @@ final class RechargeCardSandboxOpenApiIntegrationTest extends TestCase
     private const CURRENT_CARD_TYPE = 'RECHARGE';
     private const LIMIT_OPERATION_TYPE = 'MODIFY_LIMITS';
 
-    private static ?Client $publicClient = null;
-    private static ?Client $managedClient = null;
-    private static ?OAuth2Token $cachedToken = null;
     private static mixed $cachedCardBin = null;
     private static mixed $cachedCardGroup = null;
     private static mixed $cachedCardholderTemplate = null;
@@ -63,8 +56,8 @@ final class RechargeCardSandboxOpenApiIntegrationTest extends TestCase
     private static int|string|null $cachedWithdrawOperationId = null;
     private static mixed $webhookProcess = null;
     private static ?string $webhookEventDirectory = null;
-    private const APP_ID = 'lpsha6pj5mwsb7tz';
-    private const APP_SECRET = 'P11g59PXY33JjqL4CRJ2Oz3nfsjsWRKe';
+    private const APP_ID = 'lp9uv9shybaqljqq';
+    private const APP_SECRET = 'NjCWeDECUdAMCeyZ5isQDAL4lfclKqB7';
     private const RSA_PRIVATE_KEY = <<<'KEY'
 -----BEGIN PRIVATE KEY-----
 MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCLrBT15MJCcaAh
@@ -101,7 +94,7 @@ KEY;
         parent::setUp();
         if (!self::sandboxEnabled()) {
             self::markTestSkipped(
-                'Set LUMINAL_OPEN_API_RECHARGE_APP_ID and LUMINAL_OPEN_API_RECHARGE_APP_SECRET to run Sandbox tests.',
+                'Set LUMINAL_OPEN_API_APP_ID and LUMINAL_OPEN_API_APP_SECRET to run Sandbox tests.',
             );
         }
         fwrite(STDOUT, sprintf('[START] %s::%s%s', static::class, $this->name(), PHP_EOL));
@@ -129,9 +122,10 @@ KEY;
 
     public function testGetTokenFromSandbox(): bool
     {
-        $token = self::fetchToken();
+        $token = ShareCardSandboxOpenApiIntegrationTest::issueToken();
         self::assertNotNull($token->accessToken);
         self::assertNotSame('', $token->accessToken);
+        sleep(5);
         return true;
     }
 
@@ -332,6 +326,14 @@ KEY;
         return true;
     }
 
+    public function testRefreshRechargeCardLimitFromSandbox(): void
+    {
+        $cardId = self::ensureRechargeCardId();
+        $limit = self::authorizedClient()->cards()->refreshLimit(new CardIdRequest($cardId));
+        self::assertNotNull($limit);
+        self::assertSame((string)$cardId, (string)$limit->memberCardId);
+    }
+
     public function testModifyRechargeCardLimitFromSandbox(): bool
     {
         if (!self::supportsCardLimit(self::firstRechargeCardBin())) {
@@ -477,10 +479,8 @@ KEY;
     private static function sandboxEnabled(): bool
     {
         return self::configured([
-            'LUMINAL_OPEN_API_RECHARGE_APP_ID',
             'LUMINAL_OPEN_API_APP_ID',
         ], self::APP_ID) !== null && self::configured([
-            'LUMINAL_OPEN_API_RECHARGE_APP_SECRET',
             'LUMINAL_OPEN_API_APP_SECRET',
         ], self::APP_SECRET) !== null;
     }
@@ -504,63 +504,13 @@ KEY;
     private static function baseUrl(): string
     {
         return self::configured([
-            'LUMINAL_OPEN_API_RECHARGE_BASE_URL',
             'LUMINAL_OPEN_API_BASE_URL',
         ], self::DEFAULT_BASE_URL) ?? self::DEFAULT_BASE_URL;
     }
 
-    private static function appId(): string
-    {
-        return self::configured([
-            'LUMINAL_OPEN_API_RECHARGE_APP_ID',
-            'LUMINAL_OPEN_API_APP_ID',
-        ], self::APP_ID) ?? throw new \RuntimeException('Recharge-card app ID is not configured.');
-    }
-
-    private static function appSecret(): string
-    {
-        return self::configured([
-            'LUMINAL_OPEN_API_RECHARGE_APP_SECRET',
-            'LUMINAL_OPEN_API_APP_SECRET',
-        ], self::APP_SECRET) ?? throw new \RuntimeException('Recharge-card app secret is not configured.');
-    }
-
-    private static function publicClient(): Client
-    {
-        return self::$publicClient ??= self::newClient();
-    }
-
-    private static function newClient(): Client
-    {
-        $client = (new Client(self::baseUrl()))->withLogger(new Logger('luminal-open-api-recharge', [
-            new StreamHandler('php://stdout', Logger::INFO),
-        ]));
-        if (self::configured(['LUMINAL_OPEN_API_LOG_HTTP'], '1') === '0') {
-            $client = $client->withHttpLogging(false);
-        }
-        return $client;
-    }
-
     private static function authorizedClient(): Client
     {
-        return self::$managedClient ??= self::publicClient()->withTokenProvider(
-            static fn(): OAuth2Token => self::fetchToken(),
-            1,
-            self::configured(['LUMINAL_OPEN_API_RECHARGE_LOCALE', 'LUMINAL_OPEN_API_LOCALE'], 'en') ?? 'en',
-        );
-    }
-
-    private static function fetchToken(): OAuth2Token
-    {
-        $token = self::publicClient()->auth()->getToken(new AuthTokenRequest(
-            self::appId(),
-            self::appSecret(),
-        ));
-        if (!$token instanceof OAuth2Token || $token->accessToken === null || trim($token->accessToken) === '') {
-            throw new \RuntimeException('Sandbox did not return an access token.');
-        }
-        self::$cachedToken = $token;
-        return $token;
+        return ShareCardSandboxOpenApiIntegrationTest::authorizedClient();
     }
 
     private static function firstRechargeCardBin(): object

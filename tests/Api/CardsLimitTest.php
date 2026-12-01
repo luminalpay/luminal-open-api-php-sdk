@@ -18,4 +18,13 @@ final class CardsLimitTest extends EndpointTestCase
         self::assertSame(500, $result?->totalLimit);
         $this->assertRequest('/open-api/v1/cards/limit', $request);
     }
+
+    public function testRefreshesCardLimit(): void
+    {
+        $request = new CardIdRequest(7);
+        $result = (new CardsApi($this->transport(['memberCardId' => 7, 'balance' => 80])))->refreshLimit($request);
+
+        self::assertSame(80, $result?->balance);
+        $this->assertRequest('/open-api/v1/cards/limit/refresh', $request);
+    }
 }

@@ -16,6 +16,7 @@ use Luminal\OpenApiSdk\Tests\Support\EndpointTestCase;
 use Luminal\OpenApiSdk\Webhook\WebhookEventType;
 use Luminal\OpenApiSdk\Webhook\WebhookVerificationException;
 use Luminal\OpenApiSdk\Webhook\WebhookVerifier;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class WebhookVerifierTest extends EndpointTestCase
 {
@@ -57,7 +58,7 @@ KEY;
         self::assertSame(2048, $details['bits'] ?? null);
     }
 
-    /** @dataProvider supportedEvents */
+    #[DataProvider('supportedEvents')]
     public function testParsesEverySupportedEvent(string $eventType): void
     {
         $rawBody = '{"z":1,"message":"旅行","nested":{"b":2,"a":1}}';
